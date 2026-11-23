@@ -7,6 +7,7 @@ import { AddHabitSheet } from './src/components/AddHabitSheet';
 import { AllLit } from './src/components/AllLit';
 import { HabitCard } from './src/components/HabitCard';
 import { Splash } from './src/components/Splash';
+import { UndoToast } from './src/components/UndoToast';
 import { WeekStrip } from './src/components/WeekStrip';
 import { initialHabits, type Habit } from './src/data';
 import { getHistory, loadHabits, saveHabits, type History } from './src/storage';
@@ -79,9 +80,29 @@ export default function App() {
       list.map((h) => (h.id === id ? { ...h, done: !h.done, streak: h.streak + (h.done ? -1 : 1) } : h)),
     );
   }, []);
-  const remove = useCallback((id: string) => {
-    setHabits((list) => list.filter((h) => h.id !== id));
-  }, []);
+  // The last habit removed, and where it sat, so the toast can put it back exactly.
+  const [removed, setRemoved] = useState<{ id: number; habit: Habit; index: number } | null>(null);
+  const remove = useCallback(
+    (id: string) => {
+      const index = habits.findIndex((h) => h.id === id);
+      if (index < 0) return;
+      setRemoved({ id: Date.now(), habit: habits[index], index });
+      setHabits((list) => list.filter((h) => h.id !== id));
+    },
+    [habits],
+  );
+  const undoRemove = useCallback(() => {
+    if (!removed) return;
+    setHabits((list) => {
+      if (list.some((h) => h.id === removed.habit.id)) return list;
+      const next = [...list];
+      next.splice(Math.min(removed.index, next.length), 0, removed.habit);
+      return next;
+    });
+    setRemoved(null);
+  }, [removed]);
+  const dismissRemoved = useCallback(() => setRemoved(null), []);
+  const toast = useMemo(() => (removed ? { id: removed.id, name: removed.habit.name } : null), [removed]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const addHabit = useCallback((h: { name: string; detail: string; hue: Habit['hue'] }) => {
     setHabits((list) => [...list, { ...h, id: `${Date.now()}`, streak: 0, done: false }]);
@@ -156,6 +177,7 @@ export default function App() {
         </Pressable>
         <Text style={styles.footnote}>Hold a habit to light it. Hold again to undo. Swipe left to remove.</Text>
       </ScrollView>
+      <UndoToast message={toast} onUndo={undoRemove} onDismiss={dismissRemoved} reduceMotion={reduceMotion} />
       <AddHabitSheet open={sheetOpen} onClose={() => setSheetOpen(false)} onAdd={addHabit} reduceMotion={reduceMotion} />
       {showSplash && !reduceMotion && <Splash onDone={() => setShowSplash(false)} />}
     </GestureHandlerRootView>
