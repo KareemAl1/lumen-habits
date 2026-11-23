@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  LinearTransition,
   interpolate,
   interpolateColor,
   useAnimatedProps,
@@ -26,7 +28,16 @@ const STROKE = 3;
 const R = (RING - STROKE) / 2;
 const CIRC = 2 * Math.PI * R;
 
-type Props = { habit: Habit; index: number; onToggle: (id: string) => void; reduceMotion: boolean };
+// How far left a card has to travel, as a share of its width, before letting go removes it.
+const REMOVE_AT = 0.38;
+
+type Props = {
+  habit: Habit;
+  index: number;
+  onToggle: (id: string) => void;
+  onRemove: (id: string) => void;
+  reduceMotion: boolean;
+};
 
 const tick = (style: Haptics.ImpactFeedbackStyle) => {
   if (Platform.OS !== 'web') Haptics.impactAsync(style);
@@ -36,13 +47,17 @@ const success = () => {
 };
 
 // Hold a card to light it. The ring fills while you hold; let go early and it
-// springs back. Holding a lit card dims it again.
-export function HabitCard({ habit, index, onToggle, reduceMotion }: Props) {
+// springs back. Holding a lit card dims it again. Swipe it left to remove it.
+export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Props) {
   const hue = hues[habit.hue];
   const hold = useSharedValue(0);
   const lit = useSharedValue(habit.done ? 1 : 0);
   const press = useSharedValue(0);
   const enter = useSharedValue(reduceMotion ? 1 : 0);
+  const x = useSharedValue(0);
+  const width = useSharedValue(360);
+  // Whether the swipe has gone far enough that letting go would remove the card.
+  const armed = useSharedValue(0);
 
   useEffect(() => {
     lit.value = reduceMotion ? (habit.done ? 1 : 0) : withTiming(habit.done ? 1 : 0, { duration: 520, easing: Easing.bezier(0.16, 1, 0.3, 1) });
@@ -77,9 +92,43 @@ export function HabitCard({ habit, index, onToggle, reduceMotion }: Props) {
     if (hold.value < 1) hold.value = withSpring(0, { damping: 16, stiffness: 180 });
   };
 
+  const remove = () => onRemove(habit.id);
+  const arm = () => tick(Haptics.ImpactFeedbackStyle.Medium);
+
+  // A sideways drag takes over from the hold, so starting a swipe never lights the habit.
+  const swipe = Gesture.Pan()
+    .activeOffsetX([-14, 14])
+    .failOffsetY([-10, 10])
+    .onStart(() => {
+      hold.value = withSpring(0, { damping: 16, stiffness: 180 });
+      press.value = withSpring(0, { damping: 14, stiffness: 220 });
+    })
+    .onChange((e) => {
+      const next = x.value + e.changeX;
+      // Only left is a real direction. Pulling right just stretches a little.
+      x.value = next > 0 ? next * 0.2 : next;
+      const past = -x.value > width.value * REMOVE_AT ? 1 : 0;
+      if (past !== armed.value) {
+        armed.value = past;
+        if (past) scheduleOnRN(arm);
+      }
+    })
+    .onEnd((e) => {
+      const flung = e.velocityX < -1100 && x.value < -40;
+      if (armed.value || flung) {
+        x.value = withTiming(-width.value * 1.1, { duration: reduceMotion ? 0 : 200, easing: Easing.in(Easing.quad) }, (f) => {
+          if (f) scheduleOnRN(remove);
+        });
+      } else {
+        x.value = withSpring(0, { damping: 18, stiffness: 220, velocity: e.velocityX });
+      }
+      armed.value = 0;
+    });
+
   const cardStyle = useAnimatedStyle(() => ({
     opacity: enter.value,
     transform: [
+      { translateX: x.value },
       { translateY: interpolate(enter.value, [0, 1], [18, 0]) },
       { scale: 1 - press.value * 0.025 },
     ],
@@ -102,64 +151,101 @@ export function HabitCard({ habit, index, onToggle, reduceMotion }: Props) {
     strokeDashoffset: 18 * (1 - lit.value),
   }));
 
+  // The label behind the card fades in as it slides, and warms up once letting go would remove it.
+  const underStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(-x.value, [0, 40], [0, 1], 'clamp'),
+    backgroundColor: interpolateColor(armed.value, [0, 1], [colors.line, '#E05A4E']),
+  }));
+  const underTextStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(armed.value, [0, 1], [colors.mute, '#FFFFFF']),
+    transform: [{ scale: withSpring(armed.value ? 1.08 : 1, { damping: 12, stiffness: 260 }) }],
+  }));
+
   return (
-    <Pressable
-      onPressIn={onPressIn}
-      onPressOut={onPressOut}
-      accessibilityRole="button"
-      accessibilityLabel={`${habit.name}, ${habit.detail}, ${habit.done ? 'done' : 'not done'}`}
-      accessibilityHint={habit.done ? 'Hold to mark as not done' : 'Hold to mark as done'}
-      onAccessibilityTap={() => onToggle(habit.id)}
-      delayLongPress={10_000}
-      unstable_pressDelay={0}
-      style={styles.pressable}
+    <Animated.View
+      style={styles.row}
+      layout={reduceMotion ? undefined : LinearTransition.springify().damping(20).stiffness(180)}
+      onLayout={(e) => {
+        width.value = e.nativeEvent.layout.width;
+      }}
     >
-      <Animated.View style={[styles.card, cardStyle]}>
-        <View style={styles.ringWrap}>
-          <Svg width={RING} height={RING} style={StyleSheet.absoluteFill}>
-            <Circle cx={RING / 2} cy={RING / 2} r={R} stroke={colors.line} strokeWidth={STROKE} fill="none" />
-            <AnimatedCircle
-              cx={RING / 2}
-              cy={RING / 2}
-              r={R}
-              stroke={hue.base}
-              strokeWidth={STROKE}
-              strokeLinecap="round"
-              fill="none"
-              strokeDasharray={CIRC}
-              animatedProps={ringProps}
-              transform={`rotate(-90 ${RING / 2} ${RING / 2})`}
-            />
-          </Svg>
-          <Animated.View style={[styles.dot, dotStyle]}>
-            <Svg width={16} height={16} viewBox="0 0 16 16">
-              <AnimatedPath
-                d="M3.5 8.5l3 3 6-7"
-                stroke="#fff"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-                strokeDasharray={18}
-                animatedProps={checkProps}
-              />
-            </Svg>
-          </Animated.View>
-        </View>
-        <View style={styles.copy}>
-          <Text style={styles.name}>{habit.name}</Text>
-          <Text style={styles.detail}>{habit.done ? 'Lit for today' : `${habit.detail} · hold to light`}</Text>
-        </View>
-        <View style={styles.streak}>
-          <RollingNumber value={habit.streak} style={styles.streakNum} reduceMotion={reduceMotion} />
-          <Text style={styles.streakLabel}>days</Text>
-        </View>
+      <Animated.View style={[styles.under, underStyle]} pointerEvents="none">
+        <Animated.Text style={[styles.underText, underTextStyle]}>Remove</Animated.Text>
       </Animated.View>
-    </Pressable>
+      <GestureDetector gesture={swipe}>
+        <Pressable
+          onPressIn={onPressIn}
+          onPressOut={onPressOut}
+          accessibilityRole="button"
+          accessibilityLabel={`${habit.name}, ${habit.detail}, ${habit.done ? 'done' : 'not done'}`}
+          accessibilityHint={habit.done ? 'Hold to mark as not done' : 'Hold to mark as done'}
+          onAccessibilityTap={() => onToggle(habit.id)}
+          accessibilityActions={[{ name: 'activate' }, { name: 'remove', label: 'Remove habit' }]}
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === 'remove') onRemove(habit.id);
+            else onToggle(habit.id);
+          }}
+          delayLongPress={10_000}
+          unstable_pressDelay={0}
+          style={styles.pressable}
+        >
+          <Animated.View style={[styles.card, cardStyle]}>
+            <View style={styles.ringWrap}>
+              <Svg width={RING} height={RING} style={StyleSheet.absoluteFill}>
+                <Circle cx={RING / 2} cy={RING / 2} r={R} stroke={colors.line} strokeWidth={STROKE} fill="none" />
+                <AnimatedCircle
+                  cx={RING / 2}
+                  cy={RING / 2}
+                  r={R}
+                  stroke={hue.base}
+                  strokeWidth={STROKE}
+                  strokeLinecap="round"
+                  fill="none"
+                  strokeDasharray={CIRC}
+                  animatedProps={ringProps}
+                  transform={`rotate(-90 ${RING / 2} ${RING / 2})`}
+                />
+              </Svg>
+              <Animated.View style={[styles.dot, dotStyle]}>
+                <Svg width={16} height={16} viewBox="0 0 16 16">
+                  <AnimatedPath
+                    d="M3.5 8.5l3 3 6-7"
+                    stroke="#fff"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                    strokeDasharray={18}
+                    animatedProps={checkProps}
+                  />
+                </Svg>
+              </Animated.View>
+            </View>
+            <View style={styles.copy}>
+              <Text style={styles.name}>{habit.name}</Text>
+              <Text style={styles.detail}>{habit.done ? 'Lit for today' : `${habit.detail} · hold to light`}</Text>
+            </View>
+            <View style={styles.streak}>
+              <RollingNumber value={habit.streak} style={styles.streakNum} reduceMotion={reduceMotion} />
+              <Text style={styles.streakLabel}>days</Text>
+            </View>
+          </Animated.View>
+        </Pressable>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  row: { position: 'relative' },
+  under: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 22,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+  },
+  underText: { fontSize: 14, fontWeight: '700', letterSpacing: 0.2 },
   pressable: Platform.OS === 'web' ? ({ touchAction: 'pan-y', userSelect: 'none' } as object) : {},
   card: {
     flexDirection: 'row',

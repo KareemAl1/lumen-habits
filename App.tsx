@@ -79,17 +79,21 @@ export default function App() {
       list.map((h) => (h.id === id ? { ...h, done: !h.done, streak: h.streak + (h.done ? -1 : 1) } : h)),
     );
   }, []);
+  const remove = useCallback((id: string) => {
+    setHabits((list) => list.filter((h) => h.id !== id));
+  }, []);
   const [sheetOpen, setSheetOpen] = useState(false);
   const addHabit = useCallback((h: { name: string; detail: string; hue: Habit['hue'] }) => {
     setHabits((list) => [...list, { ...h, id: `${Date.now()}`, streak: 0, done: false }]);
   }, []);
 
   const doneCount = habits.filter((h) => h.done).length;
+  const share = habits.length ? doneCount / habits.length : 0;
   const progress = useSharedValue(0);
   useEffect(() => {
-    const target = doneCount / habits.length;
+    const target = share;
     progress.value = reduceMotion ? target : withTiming(target, { duration: 700, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-  }, [doneCount, habits.length, progress, reduceMotion]);
+  }, [share, progress, reduceMotion]);
 
   // Count each time the day goes from unfinished to fully lit.
   const allLit = habits.length > 0 && doneCount === habits.length;
@@ -97,10 +101,13 @@ export default function App() {
   const [burst, setBurst] = useState(0);
   // Saved habits arriving on load shouldn't set it off, only a hold today.
   const settled = useRef(false);
+  // Removing the last unlit habit also finishes the day, but only lighting one earns the burst.
+  const lastDone = useRef(doneCount);
   useEffect(() => {
-    if (allLit && !wasAllLit.current && settled.current) setBurst((n) => n + 1);
+    if (allLit && !wasAllLit.current && settled.current && doneCount > lastDone.current) setBurst((n) => n + 1);
     wasAllLit.current = allLit;
-  }, [allLit]);
+    lastDone.current = doneCount;
+  }, [allLit, doneCount]);
   useEffect(() => {
     settled.current = restored;
   }, [restored]);
@@ -119,7 +126,11 @@ export default function App() {
         <Text style={styles.title}>{greeting()}</Text>
         <View style={styles.summary}>
           <Text style={styles.summaryText}>
-            {doneCount === habits.length ? 'Every light is on today.' : `${doneCount} of ${habits.length} lit today`}
+            {habits.length === 0
+              ? 'No habits yet. Add one below.'
+              : allLit
+                ? 'Every light is on today.'
+                : `${doneCount} of ${habits.length} lit today`}
           </Text>
           <View>
             <View style={styles.track}>
@@ -128,11 +139,11 @@ export default function App() {
             <AllLit burst={burst} reduceMotion={reduceMotion} />
           </View>
         </View>
-        <WeekStrip today={doneCount / habits.length} history={history} reduceMotion={reduceMotion} />
+        <WeekStrip today={share} history={history} reduceMotion={reduceMotion} />
         <Text style={styles.section}>Today</Text>
         <View style={styles.list}>
           {habits.map((h, i) => (
-            <HabitCard key={h.id} habit={h} index={i} onToggle={toggle} reduceMotion={reduceMotion} />
+            <HabitCard key={h.id} habit={h} index={i} onToggle={toggle} onRemove={remove} reduceMotion={reduceMotion} />
           ))}
         </View>
         <Pressable
@@ -143,7 +154,7 @@ export default function App() {
           <Text style={styles.newHabitPlus}>+</Text>
           <Text style={styles.newHabitText}>New habit</Text>
         </Pressable>
-        <Text style={styles.footnote}>Hold a habit to light it. Hold again to undo.</Text>
+        <Text style={styles.footnote}>Hold a habit to light it. Hold again to undo. Swipe left to remove.</Text>
       </ScrollView>
       <AddHabitSheet open={sheetOpen} onClose={() => setSheetOpen(false)} onAdd={addHabit} reduceMotion={reduceMotion} />
       {showSplash && !reduceMotion && <Splash onDone={() => setShowSplash(false)} />}

@@ -12,6 +12,7 @@ Built with React Native, Expo, Reanimated, Gesture Handler and react-native-svg.
 - **Rolling streaks.** Streak counts roll like an odometer in the direction they change.
 - **A week of rings.** Seven small rings fill in on load, and today's follows the habits you light.
 - **Add a habit from a sheet.** It rises on a spring and you can drag it away. Past its resting point it resists like elastic.
+- **Swipe to remove.** Drag a habit left and a label slides out from behind it, turning red with a tap once letting go would remove it. A short drag springs back, and a sideways drag never lights the habit by accident.
 - **A burst when the day is done.** Lighting the last habit scatters the day's lights from the progress bar.
 - **It remembers.** Habits are saved on the device. A new day switches every light off, and a habit you skipped loses its streak.
 - **A breathing splash.** One warm dot breathes, swells to fill the screen, and clears to reveal the day.

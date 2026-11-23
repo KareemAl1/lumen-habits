@@ -34,7 +34,8 @@ export async function loadHabits(): Promise<Habit[] | null> {
     const raw = await AsyncStorage.getItem(KEY);
     if (!raw) return null;
     const saved = JSON.parse(raw) as Saved;
-    if (!Array.isArray(saved.habits) || !saved.habits.every(isHabit) || saved.habits.length === 0) return null;
+    // An empty list is a real choice (every habit removed), so it comes back empty rather than as the starters.
+    if (!Array.isArray(saved.habits) || !saved.habits.every(isHabit)) return null;
     if (isHistory(saved.history)) history = saved.history;
     if (saved.day === today()) return saved.habits;
     return saved.habits.map((h) => ({ ...h, done: false, streak: h.done ? h.streak : 0 }));
