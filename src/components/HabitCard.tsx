@@ -20,7 +20,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import type { Habit } from '../data';
 import { colors, hues } from '../theme';
 import { RollingNumber } from './RollingNumber';
-import { milestoneLabel, milestoneReached } from '../milestones';
+import { milestoneLabel, milestoneReached, nextMilestone } from '../milestones';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -48,6 +48,15 @@ const tick = (style: Haptics.ImpactFeedbackStyle) => {
 const success = () => {
   if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 };
+
+// Once a habit is lit, its second line points at the next milestone so there's
+// always something just ahead to keep the streak going for.
+function litLine(streak: number): string {
+  const next = nextMilestone(streak);
+  if (next === null) return 'Lit for today';
+  const left = next - streak;
+  return `Lit for today · ${left} more to ${next}`;
+}
 
 // Hold a card to light it. The ring fills while you hold; let go early and it
 // springs back. Holding a lit card dims it again. Swipe it left to remove it.
@@ -251,7 +260,7 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
             </View>
             <View style={styles.copy}>
               <Text style={styles.name}>{habit.name}</Text>
-              <Text style={styles.detail}>{habit.done ? 'Lit for today' : `${habit.detail} · hold to light`}</Text>
+              <Text style={styles.detail} numberOfLines={1}>{habit.done ? litLine(habit.streak) : `${habit.detail} · hold to light`}</Text>
             </View>
             <View style={styles.streak}>
               <Animated.View style={flareNumStyle}>
@@ -304,6 +313,6 @@ const styles = StyleSheet.create({
   streak: { alignItems: 'flex-end' },
   streakNum: { fontSize: 22, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
   streakLabel: { fontSize: 11, color: colors.mute, marginTop: -2 },
-  chip: { position: 'absolute', right: '100%', marginRight: 10, top: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  chip: { position: 'absolute', right: -6, top: -30, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
   chipText: { fontSize: 12, fontWeight: '800', color: '#fff', letterSpacing: 0.2, ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as object) : {}) },
 });
