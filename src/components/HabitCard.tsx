@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -10,6 +10,8 @@ import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -18,6 +20,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import type { Habit } from '../data';
 import { colors, hues } from '../theme';
 import { RollingNumber } from './RollingNumber';
+import { milestoneLabel, milestoneReached } from '../milestones';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -58,6 +61,31 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
   const width = useSharedValue(360);
   // Whether the swipe has gone far enough that letting go would remove the card.
   const armed = useSharedValue(0);
+
+  // A streak that lands on a milestone (7, 14, 30...) gets a moment: a chip pops
+  // in under the count, the count swells, and a second, heavier haptic lands.
+  const [milestone, setMilestone] = useState<number | null>(null);
+  const flare = useSharedValue(0);
+  const prevStreak = useRef(habit.streak);
+  useEffect(() => {
+    const rose = habit.streak > prevStreak.current;
+    prevStreak.current = habit.streak;
+    const hit = rose && habit.done ? milestoneReached(habit.streak) : null;
+    if (!hit) return;
+    setMilestone(hit);
+    if (Platform.OS !== 'web') setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy), 180);
+    flare.value = reduceMotion
+      ? 1
+      : withSequence(withSpring(1, { damping: 9, stiffness: 220 }), withDelay(2200, withTiming(0, { duration: 420 })));
+    const t = setTimeout(() => setMilestone(null), reduceMotion ? 2600 : 2900);
+    return () => clearTimeout(t);
+  }, [habit.streak, habit.done, flare, reduceMotion]);
+
+  const flareNumStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 + flare.value * 0.18 }] }));
+  const chipStyle = useAnimatedStyle(() => ({
+    opacity: flare.value,
+    transform: [{ translateY: (1 - flare.value) * 6 }, { scale: 0.85 + flare.value * 0.15 }],
+  }));
 
   useEffect(() => {
     lit.value = reduceMotion ? (habit.done ? 1 : 0) : withTiming(habit.done ? 1 : 0, { duration: 520, easing: Easing.bezier(0.16, 1, 0.3, 1) });
@@ -226,8 +254,19 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
               <Text style={styles.detail}>{habit.done ? 'Lit for today' : `${habit.detail} · hold to light`}</Text>
             </View>
             <View style={styles.streak}>
-              <RollingNumber value={habit.streak} style={styles.streakNum} reduceMotion={reduceMotion} />
+              <Animated.View style={flareNumStyle}>
+                <RollingNumber value={habit.streak} style={styles.streakNum} reduceMotion={reduceMotion} />
+              </Animated.View>
               <Text style={styles.streakLabel}>days</Text>
+              {milestone !== null && (
+                <Animated.View
+                  style={[styles.chip, { backgroundColor: hue.base }, chipStyle]}
+                  accessibilityLiveRegion="polite"
+                  accessibilityLabel={`${milestoneLabel(milestone)} streak on ${habit.name}`}
+                >
+                  <Text style={styles.chipText} numberOfLines={1}>{milestoneLabel(milestone)}!</Text>
+                </Animated.View>
+              )}
             </View>
           </Animated.View>
         </Pressable>
@@ -265,4 +304,6 @@ const styles = StyleSheet.create({
   streak: { alignItems: 'flex-end' },
   streakNum: { fontSize: 22, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
   streakLabel: { fontSize: 11, color: colors.mute, marginTop: -2 },
+  chip: { position: 'absolute', right: '100%', marginRight: 10, top: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  chipText: { fontSize: 12, fontWeight: '800', color: '#fff', letterSpacing: 0.2, ...(Platform.OS === 'web' ? ({ whiteSpace: 'nowrap' } as object) : {}) },
 });
