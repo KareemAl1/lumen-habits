@@ -121,6 +121,22 @@ export default function App() {
     [editingId],
   );
 
+  // Lit habits settle below the ones still left to do. The order catches up a beat
+  // after a hold, so the card finishes lighting before it slides down the list.
+  const [settledDone, setSettledDone] = useState<Record<string, boolean>>({});
+  const firstOrder = useRef(true);
+  useEffect(() => {
+    const snapshot = Object.fromEntries(habits.map((h) => [h.id, h.done]));
+    const wait = firstOrder.current || !restored ? 0 : 900;
+    firstOrder.current = !restored;
+    const t = setTimeout(() => setSettledDone(snapshot), wait);
+    return () => clearTimeout(t);
+  }, [habits, restored]);
+  const shown = useMemo(
+    () => [...habits].sort((a, b) => Number(settledDone[a.id] ?? a.done) - Number(settledDone[b.id] ?? b.done)),
+    [habits, settledDone],
+  );
+
   const doneCount = habits.filter((h) => h.done).length;
   const share = habits.length ? doneCount / habits.length : 0;
   const progress = useSharedValue(0);
@@ -176,7 +192,7 @@ export default function App() {
         <WeekStrip today={share} history={history} reduceMotion={reduceMotion} />
         <Text style={styles.section}>Today</Text>
         <View style={styles.list}>
-          {habits.map((h, i) => (
+          {shown.map((h, i) => (
             <HabitCard key={h.id} habit={h} index={i} onToggle={toggle} onRemove={remove} onEdit={edit} reduceMotion={reduceMotion} />
           ))}
         </View>
