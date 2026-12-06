@@ -33,12 +33,15 @@ const CIRC = 2 * Math.PI * R;
 
 // How far left a card has to travel, as a share of its width, before letting go removes it.
 const REMOVE_AT = 0.38;
+// Editing is gentler, so a shorter pull to the right is enough to open it.
+const EDIT_AT = 0.22;
 
 type Props = {
   habit: Habit;
   index: number;
   onToggle: (id: string) => void;
   onRemove: (id: string) => void;
+  onEdit: (id: string) => void;
   reduceMotion: boolean;
 };
 
@@ -59,8 +62,9 @@ function litLine(streak: number): string {
 }
 
 // Hold a card to light it. The ring fills while you hold; let go early and it
-// springs back. Holding a lit card dims it again. Swipe it left to remove it.
-export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Props) {
+// springs back. Holding a lit card dims it again. Swipe it left to remove it,
+// or right to edit it.
+export function HabitCard({ habit, index, onToggle, onRemove, onEdit, reduceMotion }: Props) {
   const hue = hues[habit.hue];
   const hold = useSharedValue(0);
   const lit = useSharedValue(habit.done ? 1 : 0);
@@ -70,6 +74,8 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
   const width = useSharedValue(360);
   // Whether the swipe has gone far enough that letting go would remove the card.
   const armed = useSharedValue(0);
+  // The same for pulling right, where letting go opens the habit for editing.
+  const armedEdit = useSharedValue(0);
 
   // A streak that lands on a milestone (7, 14, 30...) gets a moment: a chip pops
   // in under the count, the count swells, and a second, heavier haptic lands.
@@ -130,6 +136,7 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
   };
 
   const remove = () => onRemove(habit.id);
+  const edit = () => onEdit(habit.id);
   const arm = () => tick(Haptics.ImpactFeedbackStyle.Medium);
 
   // A sideways drag takes over from the hold, so starting a swipe never lights the habit.
@@ -142,16 +149,29 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
     })
     .onChange((e) => {
       const next = x.value + e.changeX;
-      // Only left is a real direction. Pulling right just stretches a little.
-      x.value = next > 0 ? next * 0.2 : next;
+      // Left removes. Right edits, and past the edit point it pulls with resistance.
+      const editAt = width.value * EDIT_AT;
+      x.value = next > editAt ? editAt + (next - editAt) * 0.35 : next;
       const past = -x.value > width.value * REMOVE_AT ? 1 : 0;
       if (past !== armed.value) {
         armed.value = past;
         if (past) scheduleOnRN(arm);
       }
+      const pastEdit = x.value >= editAt * 0.98 ? 1 : 0;
+      if (pastEdit !== armedEdit.value) {
+        armedEdit.value = pastEdit;
+        if (pastEdit) scheduleOnRN(arm);
+      }
     })
     .onEnd((e) => {
       const flung = e.velocityX < -1100 && x.value < -40;
+      if (armedEdit.value) {
+        // Edit doesn't take the card away, it settles back as the sheet rises.
+        x.value = withSpring(0, { damping: 18, stiffness: 220, velocity: e.velocityX });
+        armedEdit.value = 0;
+        scheduleOnRN(edit);
+        return;
+      }
       if (armed.value || flung) {
         x.value = withTiming(-width.value * 1.1, { duration: reduceMotion ? 0 : 200, easing: Easing.in(Easing.quad) }, (f) => {
           if (f) scheduleOnRN(remove);
@@ -197,6 +217,15 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
     color: interpolateColor(armed.value, [0, 1], [colors.mute, '#FFFFFF']),
     transform: [{ scale: withSpring(armed.value ? 1.08 : 1, { damping: 12, stiffness: 260 }) }],
   }));
+  // Pulling right shows Edit on the left, in the habit's own color once it's ready.
+  const editUnderStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(x.value, [0, 30], [0, 1], 'clamp'),
+    backgroundColor: interpolateColor(armedEdit.value, [0, 1], [colors.line, hue.base]),
+  }));
+  const editTextStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(armedEdit.value, [0, 1], [colors.mute, '#FFFFFF']),
+    transform: [{ scale: withSpring(armedEdit.value ? 1.08 : 1, { damping: 12, stiffness: 260 }) }],
+  }));
 
   return (
     <Animated.View
@@ -209,6 +238,9 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
       <Animated.View style={[styles.under, underStyle]} pointerEvents="none">
         <Animated.Text style={[styles.underText, underTextStyle]}>Remove</Animated.Text>
       </Animated.View>
+      <Animated.View style={[styles.under, styles.underEdit, editUnderStyle]} pointerEvents="none">
+        <Animated.Text style={[styles.underText, editTextStyle]}>Edit</Animated.Text>
+      </Animated.View>
       <GestureDetector gesture={swipe}>
         <Pressable
           onPressIn={onPressIn}
@@ -217,9 +249,10 @@ export function HabitCard({ habit, index, onToggle, onRemove, reduceMotion }: Pr
           accessibilityLabel={`${habit.name}, ${habit.detail}, ${habit.done ? 'done' : 'not done'}`}
           accessibilityHint={habit.done ? 'Hold to mark as not done' : 'Hold to mark as done'}
           onAccessibilityTap={() => onToggle(habit.id)}
-          accessibilityActions={[{ name: 'activate' }, { name: 'remove', label: 'Remove habit' }]}
+          accessibilityActions={[{ name: 'activate' }, { name: 'edit', label: 'Edit habit' }, { name: 'remove', label: 'Remove habit' }]}
           onAccessibilityAction={(e) => {
             if (e.nativeEvent.actionName === 'remove') onRemove(habit.id);
+            else if (e.nativeEvent.actionName === 'edit') onEdit(habit.id);
             else onToggle(habit.id);
           }}
           delayLongPress={10_000}
@@ -293,6 +326,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 22,
   },
+  underEdit: { alignItems: 'flex-start' },
   underText: { fontSize: 14, fontWeight: '700', letterSpacing: 0.2 },
   pressable: Platform.OS === 'web' ? ({ touchAction: 'pan-y', userSelect: 'none' } as object) : {},
   card: {

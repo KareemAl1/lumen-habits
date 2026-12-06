@@ -20,6 +20,8 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onAdd: (habit: { name: string; detail: string; hue: HueKey }) => void;
+  /** When set, the sheet edits this habit instead of adding a new one. */
+  editing?: Habit | null;
   reduceMotion: boolean;
 };
 
@@ -45,13 +47,24 @@ function HueChip({ hue, selected, onPress }: { hue: HueKey; selected: boolean; o
 
 // A sheet that rises on a spring, follows your finger when you drag it down,
 // and either settles back or slides away depending on how far and fast you let go.
-export function AddHabitSheet({ open, onClose, onAdd, reduceMotion }: Props) {
+export function AddHabitSheet({ open, onClose, onAdd, editing = null, reduceMotion }: Props) {
   const y = useSharedValue(SHEET);
   const [mounted, setMounted] = useState(open);
   const [name, setName] = useState('');
   const [detail, setDetail] = useState('');
   const [hue, setHue] = useState<HueKey>('amber');
   const detailRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // Opening to edit fills in the habit as it is; opening to add starts fresh.
+  // Remembered past close, so the title doesn't flip to "New habit" while the sheet slides away.
+  const [target, setTarget] = useState<Habit | null>(editing);
+  useEffect(() => {
+    if (!open) return;
+    setTarget(editing);
+    setName(editing ? editing.name : '');
+    setDetail(editing ? editing.detail : '');
+    setHue(editing ? editing.hue : 'amber');
+  }, [open, editing]);
 
   useEffect(() => {
     if (open) {
@@ -104,14 +117,14 @@ export function AddHabitSheet({ open, onClose, onAdd, reduceMotion }: Props) {
       <GestureDetector gesture={drag}>
         <Animated.View style={[styles.sheet, sheetStyle]} accessibilityViewIsModal>
           <View style={styles.grabber} />
-          <Text style={styles.title}>New habit</Text>
+          <Text style={styles.title}>{target ? 'Edit habit' : 'New habit'}</Text>
           <TextInput
             value={name}
             onChangeText={setName}
             placeholder="What do you want to keep doing?"
             placeholderTextColor={colors.mute}
             style={styles.input}
-            autoFocus={Platform.OS !== 'web'}
+            autoFocus={Platform.OS !== 'web' && !editing}
             returnKeyType="next"
             // Return on the name moves on to the amount instead of closing the keyboard.
             onSubmitEditing={() => detailRef.current?.focus()}
@@ -140,7 +153,7 @@ export function AddHabitSheet({ open, onClose, onAdd, reduceMotion }: Props) {
             style={[styles.add, { backgroundColor: canAdd ? hues[hue].base : colors.line }]}
             accessibilityRole="button"
           >
-            <Text style={[styles.addText, !canAdd && { color: colors.mute }]}>Add habit</Text>
+            <Text style={[styles.addText, !canAdd && { color: colors.mute }]}>{target ? 'Save' : 'Add habit'}</Text>
           </Pressable>
         </Animated.View>
       </GestureDetector>

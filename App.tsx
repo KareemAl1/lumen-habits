@@ -104,9 +104,22 @@ export default function App() {
   const dismissRemoved = useCallback(() => setRemoved(null), []);
   const toast = useMemo(() => (removed ? { id: removed.id, name: removed.habit.name } : null), [removed]);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const addHabit = useCallback((h: { name: string; detail: string; hue: Habit['hue'] }) => {
-    setHabits((list) => [...list, { ...h, id: `${Date.now()}`, streak: 0, done: false }]);
+  // The habit being edited, if the sheet was opened by swiping a card right.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = useMemo(() => habits.find((h) => h.id === editingId) ?? null, [habits, editingId]);
+  const edit = useCallback((id: string) => setEditingId(id), []);
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    setEditingId(null);
   }, []);
+  const saveHabit = useCallback(
+    (h: { name: string; detail: string; hue: Habit['hue'] }) => {
+      // An edit keeps the streak and today's state, only the name, amount and color change.
+      if (editingId) setHabits((list) => list.map((x) => (x.id === editingId ? { ...x, ...h } : x)));
+      else setHabits((list) => [...list, { ...h, id: `${Date.now()}`, streak: 0, done: false }]);
+    },
+    [editingId],
+  );
 
   const doneCount = habits.filter((h) => h.done).length;
   const share = habits.length ? doneCount / habits.length : 0;
@@ -164,7 +177,7 @@ export default function App() {
         <Text style={styles.section}>Today</Text>
         <View style={styles.list}>
           {habits.map((h, i) => (
-            <HabitCard key={h.id} habit={h} index={i} onToggle={toggle} onRemove={remove} reduceMotion={reduceMotion} />
+            <HabitCard key={h.id} habit={h} index={i} onToggle={toggle} onRemove={remove} onEdit={edit} reduceMotion={reduceMotion} />
           ))}
         </View>
         <Pressable
@@ -175,10 +188,10 @@ export default function App() {
           <Text style={styles.newHabitPlus}>+</Text>
           <Text style={styles.newHabitText}>New habit</Text>
         </Pressable>
-        <Text style={styles.footnote}>Hold a habit to light it. Hold again to undo. Swipe left to remove.</Text>
+        <Text style={styles.footnote}>Hold a habit to light it. Hold again to undo. Swipe right to edit, left to remove.</Text>
       </ScrollView>
       <UndoToast message={toast} onUndo={undoRemove} onDismiss={dismissRemoved} reduceMotion={reduceMotion} />
-      <AddHabitSheet open={sheetOpen} onClose={() => setSheetOpen(false)} onAdd={addHabit} reduceMotion={reduceMotion} />
+      <AddHabitSheet open={sheetOpen || editing !== null} onClose={closeSheet} onAdd={saveHabit} editing={editing} reduceMotion={reduceMotion} />
       {showSplash && !reduceMotion && <Splash onDone={() => setShowSplash(false)} />}
     </GestureHandlerRootView>
   );
