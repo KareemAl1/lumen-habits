@@ -11,7 +11,7 @@ import { UndoToast } from './src/components/UndoToast';
 import { WeekStrip } from './src/components/WeekStrip';
 import { initialHabits, type Habit } from './src/data';
 import { getHistory, loadHabits, saveHabits, type History } from './src/storage';
-import { summaryLine } from './src/summary';
+import { longestRun, summaryLine } from './src/summary';
 import { colors, hues } from './src/theme';
 
 function useReduceMotion() {
@@ -163,6 +163,7 @@ export default function App() {
     settled.current = restored;
   }, [restored]);
 
+  const run = useMemo(() => longestRun(habits), [habits]);
   const barStyle = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
   const date = useMemo(
     () => new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
@@ -183,6 +184,11 @@ export default function App() {
             </View>
             <AllLit burst={burst} reduceMotion={reduceMotion} />
           </View>
+          {run && (
+            <Text style={styles.run}>
+              Longest run <Text style={styles.runStrong}>{run.name}</Text>, {run.days} {run.days === 1 ? 'day' : 'days'}
+            </Text>
+          )}
         </View>
         <WeekStrip today={share} history={history} reduceMotion={reduceMotion} />
         <Text style={styles.section}>Today</Text>
@@ -215,6 +221,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 34, fontWeight: '700', color: colors.ink, letterSpacing: -0.8, marginTop: 4 },
   summary: { marginTop: 22, marginBottom: 22, gap: 10 },
   summaryText: { fontSize: 15, color: colors.ink },
+  run: { fontSize: 13, color: colors.mute },
+  runStrong: { color: colors.ink, fontWeight: '600' },
   track: { height: 8, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden' },
   bar: { height: 8, borderRadius: 4, backgroundColor: hues.amber.base },
   section: { marginTop: 26, marginBottom: 10, fontSize: 13, color: colors.mute, textTransform: 'uppercase', letterSpacing: 1 },

@@ -11,3 +11,10 @@ export function summaryLine(habits: readonly Habit[]): string {
   if (left.length === 1) return `One left: ${left[0].name}`;
   return `${habits.length - left.length} of ${habits.length} lit today`;
 }
+
+/** The habit with the longest running streak, for the small line under the bar. */
+export function longestRun(habits: readonly Habit[]): { name: string; days: number } | null {
+  let best: Habit | null = null;
+  for (const h of habits) if (h.streak > 0 && (!best || h.streak > best.streak)) best = h;
+  return best ? { name: best.name, days: best.streak } : null;
+}
