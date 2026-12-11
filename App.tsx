@@ -11,6 +11,7 @@ import { UndoToast } from './src/components/UndoToast';
 import { WeekStrip } from './src/components/WeekStrip';
 import { initialHabits, type Habit } from './src/data';
 import { getHistory, loadHabits, saveHabits, type History } from './src/storage';
+import { summaryLine } from './src/summary';
 import { colors, hues } from './src/theme';
 
 function useReduceMotion() {
@@ -175,13 +176,7 @@ export default function App() {
         <Text style={styles.date}>{date}</Text>
         <Text style={styles.title}>{greeting()}</Text>
         <View style={styles.summary}>
-          <Text style={styles.summaryText}>
-            {habits.length === 0
-              ? 'No habits yet. Add one below.'
-              : allLit
-                ? 'Every light is on today.'
-                : `${doneCount} of ${habits.length} lit today`}
-          </Text>
+          <Text style={styles.summaryText}>{summaryLine(habits)}</Text>
           <View>
             <View style={styles.track}>
               <Animated.View style={[styles.bar, barStyle]} />
